@@ -233,7 +233,7 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 /* 앱 버전: 새로 배포할 때마다 바꿔야 팀원 앱에 업데이트 알림이 떠요. */
-const APP_VERSION='2026.11.30-3';
+const APP_VERSION='2026.11.30-4';
 /* Firebase 설정: Firebase 콘솔의 firebaseConfig 값을 넣으면 팀원끼리 데이터가 공유돼요. null이면 이 기기에만 저장. */
 const FIREBASE_CONFIG={apiKey:"AIzaSyA0wldDjmLZsEFJJqKwHGrVlgu0UOdNn84",authDomain:"futsal-app-b590a.firebaseapp.com",projectId:"futsal-app-b590a",storageBucket:"futsal-app-b590a.firebasestorage.app",messagingSenderId:"274369569582",appId:"1:274369569582:web:03a5876763f61a9d49d0bf"};
 const FB='https://www.gstatic.com/firebasejs/11.0.2/';
@@ -630,6 +630,14 @@ function ovrChart(){const H=ovrHistory(me);if(!H.length)return'';
   return`<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><div class="row" style="justify-content:space-between"><b>최근 ${H.length}경기 OVR · 티어</b>${H.length>1?`<span class="mute" style="font-size:13px;font-weight:700;color:${diff>0.05?'var(--acc)':diff<-0.05?'var(--no)':'var(--mute)'}">${diff>0.05?'+':''}${diff.toFixed(1)}</span>`:''}</div>
   <svg viewBox="0 0 ${W} ${B+42}" width="100%" role="img" aria-label="최근 OVR ${H.map(h=>short(h.id)+' '+h.ovr.toFixed(1)).join(', ')}">${grid}<path d="${line}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/>${pts}</svg>
   <p class="mute" style="margin:0;font-size:12px">각 날짜까지의 기록으로 다시 계산한 OVR이에요. ▲▼는 티어가 바뀐 날이에요.</p></div>`}
+function ovrEmpty(){const xs=[78,136,194,252,302],ys=[92,78,84,64,54],g='#c3cad6';
+  return`<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><b>최근 5경기 OVR · 티어</b>
+  <svg viewBox="0 0 320 132" width="100%" aria-hidden="true" style="display:block">
+  ${[40,70,100].map(y=>`<line x1="58" x2="310" y1="${y}" y2="${y}" stroke="var(--line)" stroke-dasharray="3 4"/>`).join('')}
+  ${['세미','아마','아마'].map((t,k)=>`<text x="52" y="${[40,70,100][k]+3.5}" text-anchor="end" font-size="10" fill="${g}" font-weight="700">${t} ?</text>`).join('')}
+  <path d="M${xs.map((x,i)=>x+' '+ys[i]).join('L')}" fill="none" stroke="${g}" stroke-width="2.5" stroke-dasharray="6 5" stroke-linejoin="round"/>
+  ${xs.map((x,i)=>`<circle cx="${x}" cy="${ys[i]}" r="5" fill="#fff" stroke="${g}" stroke-width="2.5"/><text x="${x}" y="${ys[i]-10}" text-anchor="middle" font-size="12" font-weight="700" fill="${g}">?</text><text x="${x}" y="124" text-anchor="middle" font-size="11" fill="${g}">${i+1}경기</text>`).join('')}
+  </svg><div style="background:var(--soft);border-radius:12px;padding:10px 12px;text-align:center;font-size:13px;margin-top:4px"><b>아직 기록이 없어요</b><div class="mute" style="font-size:12px;margin-top:2px">경기에 참여하면 날짜별 OVR과 티어가 여기에 그려져요</div></div></div>`}
 function myRadar(){const o=SA.p&&SA.p[me];const d=o?o.days:0;
   if(!o)return`<h2>내 능력치</h2><div class="card"><p style="margin:0">경기에 참여하면 능력치 오각형이 나타나요.</p></div>`;
   const sorted=ATTRS.slice().sort((a,b)=>o.val[b[0]]-o.val[a[0]]);const spread=o.val[sorted[0][0]]-o.val[sorted[4][0]];
@@ -638,7 +646,7 @@ function myRadar(){const o=SA.p&&SA.p[me];const d=o?o.days:0;
     <div><span style="font:700 44px/1 'Barlow Condensed',sans-serif;color:var(--acc)">${o.ovr.toFixed(1)}</span> <span class="mute" style="font-weight:700">/ 100 OVR</span>${d?'':' '+tierTag(null)}</div>
     <div class="row mute" style="gap:12px;font-size:12px"><span class="row" style="gap:5px"><span style="width:12px;height:12px;border-radius:3px;background:rgba(21,112,255,.25);border:2px solid var(--acc)"></span>나</span><span class="row" style="gap:5px"><span style="width:14px;border-top:2px dashed #9aa3b2"></span>팀 평균</span></div></div>
   ${radarSvg(o.val,SA.team)}<div style="background:var(--accSoft);border-radius:12px;padding:10px 12px;margin-top:6px"><span style="font-size:12px;font-weight:700;color:var(--acc)">강점</span><div style="font-weight:700">${strong}</div></div>
-  ${d?ovrChart():''}<p class="mute" style="margin:8px 0 0;font-size:12px">${d?'':'아직 경기한 날이 없어서 평점 5점 기준 기본 능력치(항목당 12점)예요. 경기에 참여하면 티어가 정해져요. '}${d?'최근 '+d+'일(최대 5일) 기준, ':''}항목당 20점이에요. 기본 점수는 내 총평 평균에 따라 정해지고${o.rating!=null?' (지금 '+o.base.toFixed(1)+'점)':' (총평이 없어서 12점)'}, 부문별 베스트로 뽑힐 때마다 +0.07, 골·어시스트 1개마다 슈팅·패스 +0.03씩 더해져요. 체력은 경기를 많이 뛴 정도와 참여율, 수비는 내가 뛴 경기의 실점이 조금씩 반영돼요.</p></div>`}
+  ${d?ovrChart():ovrEmpty()}<p class="mute" style="margin:8px 0 0;font-size:12px">${d?'':'아직 경기한 날이 없어서 평점 5점 기준 기본 능력치(항목당 12점)예요. 경기에 참여하면 티어가 정해져요. '}${d?'최근 '+d+'일(최대 5일) 기준, ':''}항목당 20점이에요. 기본 점수는 내 총평 평균에 따라 정해지고${o.rating!=null?' (지금 '+o.base.toFixed(1)+'점)':' (총평이 없어서 12점)'}, 부문별 베스트로 뽑힐 때마다 +0.07, 골·어시스트 1개마다 슈팅·패스 +0.03씩 더해져요. 체력은 경기를 많이 뛴 정도와 참여율, 수비는 내가 뛴 경기의 실점이 조금씩 반영돼요.</p></div>`}
 function myComments(){const short=id=>{const d=new Date(id+'T00:00:00');return isNaN(d)?id:(d.getMonth()+1)+'.'+d.getDate()};
   const list=S.ratings.filter(r=>r.day&&r.match<=todayStr()&&r.rater!==me&&r.comments&&typeof r.comments[me]==='string'&&r.comments[me].trim()).sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,10);
   if(!list.length)return'';
