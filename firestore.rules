@@ -81,6 +81,16 @@ service cloud.firestore {
       allow delete: if isPres();
     }
 
+    // 푸시 알림 기기 등록: 본인 기기만 등록/삭제. 읽기는 서버만.
+    match /pushTokens/{token} {
+      allow create, update: if authed() && request.resource.data.uid == request.auth.uid;
+      allow delete: if authed() && resource.data.uid == request.auth.uid;
+      allow read: if false;
+    }
+
+    // 알림 발송 기록(중복 방지): 서버 전용.
+    match /notifyLog/{id} { allow read, write: if false; }
+
     // 평가: 본인 이름으로만.
     match /ratings/{id} {
       allow read: if isMember();
