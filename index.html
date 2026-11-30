@@ -155,6 +155,10 @@ th{color:var(--mute);font-weight:500}
 .clock{font:700 clamp(30px,8vw,44px)/1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;background:#000;color:#ffb37f;border-radius:10px;padding:8px 12px;text-align:center}
 .clock small{display:block;font:500 12px/1.4 "Noto Sans KR",sans-serif;color:#9fb0d6}
 .clock.over{color:#ff4d4d}
+#alarm{position:fixed;inset:0;z-index:200;background:rgba(10,16,30,.55);display:flex;align-items:center;justify-content:center;padding:24px;animation:alarmIn .2s}
+.alarmbox{background:var(--card,#fff);border-radius:20px;padding:22px 20px;width:100%;max-width:320px;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.25);animation:alarmPulse 1.1s ease-in-out infinite}
+@keyframes alarmIn{from{opacity:0}}@keyframes alarmPulse{50%{transform:scale(1.03)}}
+@media (prefers-reduced-motion:reduce){#alarm,.alarmbox{animation:none}}
 .btnrow{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .btnrow .btn{flex:1 1 120px}
 .goalbtn{background:var(--tc);border-color:var(--tc);color:var(--tx);font-weight:700}
@@ -229,7 +233,7 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 /* 앱 버전: 새로 배포할 때마다 바꿔야 팀원 앱에 업데이트 알림이 떠요. */
-const APP_VERSION='2026.11.30-2';
+const APP_VERSION='2026.11.30-3';
 /* Firebase 설정: Firebase 콘솔의 firebaseConfig 값을 넣으면 팀원끼리 데이터가 공유돼요. null이면 이 기기에만 저장. */
 const FIREBASE_CONFIG={apiKey:"AIzaSyA0wldDjmLZsEFJJqKwHGrVlgu0UOdNn84",authDomain:"futsal-app-b590a.firebaseapp.com",projectId:"futsal-app-b590a",storageBucket:"futsal-app-b590a.firebasestorage.app",messagingSenderId:"274369569582",appId:"1:274369569582:web:03a5876763f61a9d49d0bf"};
 const FB='https://www.gstatic.com/firebasejs/11.0.2/';
@@ -746,6 +750,31 @@ function tick(){document.querySelectorAll('[data-clock]').forEach(el=>{const m=S
   const rem=m.minutes*60-elapsed(m);el.classList.toggle('over',rem<0);
   el.innerHTML=(rem<0?'+'+mmss(-rem):mmss(rem))+'<small>'+(m.pausedAt?'일시정지':rem<0?'추가 시간':'남은 시간')+'</small>'})}
 setInterval(tick,1000);
+/* ---------- 경기 종료 알람 (매니저 기기) ---------- */
+let actx=null;
+function audioUnlock(){try{if(!actx){const C=window.AudioContext||window.webkitAudioContext;if(C)actx=new C()}if(actx&&actx.state==='suspended')actx.resume()}catch(e){}}
+['pointerdown','touchend','keydown'].forEach(ev=>document.addEventListener(ev,audioUnlock,{passive:true}));
+function beep(n,freq){if(!actx)return;const t0=actx.currentTime+0.02;for(let i=0;i<n;i++){const o=actx.createOscillator(),g=actx.createGain();o.type='square';o.frequency.value=freq||880;
+  const t=t0+i*0.32;g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.35,t+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t+0.22);o.connect(g).connect(actx.destination);o.start(t);o.stop(t+0.25)}}
+const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}};
+const alarmDone=new Set();let alarmLoop=null;
+function alarmStop(){clearInterval(alarmLoop);alarmLoop=null;const el=document.getElementById('alarm');if(el)el.remove()}
+function alarmShow(m){alarmStop();const el=document.createElement('div');el.id='alarm';el.setAttribute('role','alertdialog');
+  el.innerHTML=`<div class="alarmbox"><div style="font-size:44px">⏱</div><div style="font:800 30px/1.2 'Barlow Condensed',sans-serif">경기 시간 종료</div><div class="mute" style="margin:6px 0 16px">${esc(m.a.name)} ${score(m).a} : ${score(m).b} ${esc(m.b.name)} · ${m.minutes}분</div><button class="btn pri" style="width:100%" type="button">확인</button></div>`;
+  el.addEventListener('click',alarmStop);document.body.appendChild(el);
+  let k=0;const ring=()=>{beep(3,988);buzz([300,120,300,120,300]);if(++k>=8)clearInterval(alarmLoop)};ring();alarmLoop=setInterval(ring,2200)}
+function alarmCheck(){if(!isMgr())return;
+  for(const m of S.matches){if(m.status!=='live'||m.pausedAt||!m.startedAt)continue;const rem=m.minutes*60-elapsed(m),key=m.id+':'+m.minutes;
+    if(rem<=60&&rem>50&&!alarmDone.has(key+':1')){alarmDone.add(key+':1');beep(1,660);buzz(200);toast('1분 남았어요')}
+    if(rem<=0&&!alarmDone.has(key)){alarmDone.add(key);if(rem>-30)alarmShow(m)}}
+  if(alarmLoop||document.getElementById('alarm')){if(!S.matches.some(m=>m.status==='live'))alarmStop()}}
+setInterval(alarmCheck,1000);
+/* 경기 중에는 매니저 화면이 꺼지지 않게 (꺼지면 알람이 못 울려요) */
+let wakeLock=null;
+async function wakeSync(){const want=isMgr()&&S.matches.some(m=>m.status==='live')&&document.visibilityState==='visible';
+  try{if(want&&!wakeLock&&navigator.wakeLock){wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>{wakeLock=null})}
+    else if(!want&&wakeLock){await wakeLock.release();wakeLock=null}}catch(e){wakeLock=null}}
+setInterval(wakeSync,5000);document.addEventListener('visibilitychange',wakeSync);
 setInterval(()=>checkUpdate(false),5*60*1000);
 /* 폰에서 다른 앱에 갔다 오면 실시간 연결이 늦게 붙는 경우가 있어서, 돌아올 때 연결을 새로 붙임 */
 let hiddenAt=0;
