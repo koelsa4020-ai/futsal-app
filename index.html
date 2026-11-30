@@ -229,7 +229,7 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 /* 앱 버전: 새로 배포할 때마다 바꿔야 팀원 앱에 업데이트 알림이 떠요. */
-const APP_VERSION='2026.11.30-1';
+const APP_VERSION='2026.11.30-2';
 /* Firebase 설정: Firebase 콘솔의 firebaseConfig 값을 넣으면 팀원끼리 데이터가 공유돼요. null이면 이 기기에만 저장. */
 const FIREBASE_CONFIG={apiKey:"AIzaSyA0wldDjmLZsEFJJqKwHGrVlgu0UOdNn84",authDomain:"futsal-app-b590a.firebaseapp.com",projectId:"futsal-app-b590a",storageBucket:"futsal-app-b590a.firebasestorage.app",messagingSenderId:"274369569582",appId:"1:274369569582:web:03a5876763f61a9d49d0bf"};
 const FB='https://www.gstatic.com/firebasejs/11.0.2/';
@@ -381,25 +381,28 @@ let SA={};
    + 수비: 내가 뛴 경기의 경기당 실점이 팀 평균보다 적으면 최대 +0.5 (많으면 -0.5) — 팀 영향이 커서 작게 반영
    항목당 최대 20점 */
 const ATTR_MAX=20,PICK_PT=0.07,STAT_PT=0.03,BASE_MID=12,BASE_SLOPE=0.35,PLAY_PT=0.8,ATT_PT=0.5,DEF_PT=0.5;
-function computeAttrs(){const res={};const get=pid=>res[pid]=res[pid]||{days:0,votes:{},g:0,a:0,m:0,conc:0,share:0};
-  weeks().forEach(w=>{const ms=dayMatches(w.id);if(!ms.length)return;const rs=S.ratings.filter(r=>r.day&&r.match===w.id&&r.best);
+function computeAttrs(st,wf){st=st||ST;wf=wf||(()=>true);const res={};const get=pid=>res[pid]=res[pid]||{days:0,votes:{},g:0,a:0,m:0,conc:0,share:0};
+  weeks().forEach(w=>{if(!wf(w.id))return;const ms=dayMatches(w.id);if(!ms.length)return;const rs=S.ratings.filter(r=>r.day&&r.match===w.id&&r.best);
     dayPeople(w).filter(p=>!isGuest(p)&&P(p)).forEach(pid=>{const o=get(pid);if(o.days>=5)return;o.days++;
       rs.filter(r=>r.rater!==pid).forEach(r=>ATTRS.forEach(([k])=>{if(Array.isArray(r.best[k])&&r.best[k].includes(pid))o.votes[k]=(o.votes[k]||0)+1}));
       let played=0;ms.forEach(m=>{(m.events||[]).forEach(e=>{if(!e.og&&e.scorer===pid)o.g++;if(e.assist===pid)o.a++});
         const sd=m.a.members.includes(pid)?'a':m.b.members.includes(pid)?'b':null;if(sd){played++;o.m++;const sc=score(m);o.conc+=sc[sd==='a'?'b':'a']}});
       o.share+=played/ms.length})});
   const ids=Object.keys(res),mean=f=>ids.length?ids.reduce((s,id)=>s+f(id),0)/ids.length:0,clamp=v=>Math.max(-1,Math.min(1,v));
-  const shareOf=id=>res[id].days?res[id].share/res[id].days:0,attOf=id=>(ST[id]||{}).att||0;
+  const shareOf=id=>res[id].days?res[id].share/res[id].days:0,attOf=id=>(st[id]||{}).att||0;
   const mShare=mean(shareOf),mAtt=mean(attOf);const cIds=ids.filter(id=>res[id].m);const mConc=cIds.length?cIds.reduce((s,id)=>s+res[id].conc/res[id].m,0)/cIds.length:0;
   const avg={},cnt={};
-  for(const pid in res){const o=res[pid],x=ST[pid]||{};const h=(x.hist||[]).slice(0,5);const r=h.length?h.reduce((s,v)=>s+v,0)/h.length:null;
+  for(const pid in res){const o=res[pid],x=st[pid]||{};const h=(x.hist||[]).slice(0,5);const r=h.length?h.reduce((s,v)=>s+v,0)/h.length:null;
     const base=r!=null?BASE_MID+(r-5)*BASE_SLOPE:BASE_MID;o.rating=r;o.base=base;o.any=ATTRS.some(([k])=>o.votes[k]);o.val={};
     const stam=PLAY_PT*clamp(mShare?(shareOf(pid)-mShare)/mShare:0)+ATT_PT*clamp(mAtt?(attOf(pid)-mAtt)/mAtt:0);
     const def=o.m&&mConc?DEF_PT*clamp((mConc-o.conc/o.m)/mConc):0;
     ATTRS.forEach(([k])=>{let v=base+PICK_PT*(o.votes[k]||0)+(k==='shoot'?STAT_PT*o.g:0)+(k==='pass'?STAT_PT*o.a:0)+(k==='stamina'?stam:0)+(k==='defense'?def:0);
       v=Math.round(Math.min(ATTR_MAX,Math.max(0,v))*10)/10;o.val[k]=v;avg[k]=(avg[k]||0)+v;cnt[k]=(cnt[k]||0)+1});
-    o.ovr=Math.round(ATTRS.reduce((s,[k])=>s+o.val[k],0)*10)/10;(ST[pid]=ST[pid]||{}).tier=tierFromOvr(o.ovr)}
-  const team={};ATTRS.forEach(([k])=>team[k]=cnt[k]?Math.round(avg[k]/cnt[k]*10)/10:null);SA={p:res,team}}
+    o.ovr=Math.round(ATTRS.reduce((s,[k])=>s+o.val[k],0)*10)/10;o.tier=tierFromOvr(o.ovr)}
+  const team={};ATTRS.forEach(([k])=>team[k]=cnt[k]?Math.round(avg[k]/cnt[k]*10)/10:null);
+  /* 배치 전(아직 경기한 날 없음): 평점 5점 기준 기본 능력치로 OVR만 보여 주고 티어는 "배치 전" */
+  S.players.forEach(p=>{if(res[p.id])return;const val={};ATTRS.forEach(([k])=>val[k]=BASE_MID);res[p.id]={days:0,votes:{},g:0,a:0,m:0,val,rating:null,base:BASE_MID,ovr:BASE_MID*ATTRS.length,tier:null,placement:true}});
+  return{p:res,team}}
 function radarSvg(val,team){const cx=150,cy=128,R=92;const pt=(i,v)=>{const a=(-90+72*i)*Math.PI/180;return[cx+R*v/100*Math.cos(a),cy+R*v/100*Math.sin(a)]};
   const poly=vs=>vs.map((v,i)=>pt(i,v).map(n=>n.toFixed(1)).join(',')).join(' ');
   const grid=[100,75,50,25].map((g,j)=>`<polygon points="${poly([g,g,g,g,g])}" fill="${j?'none':'var(--soft)'}" stroke="var(--line)"/>`).join('');
@@ -434,7 +437,7 @@ function buildStats(wf){
     x.yes=yes;x.nW=nW;x.att=nW?yes/nW:0;const h=x.hist.slice(0,5);x.tier=null;
     x.ravg=x.hist.length?x.hist.reduce((a,b)=>a+b,0)/x.hist.length:null}
   return st}
-function computeStats(){ST=buildStats(()=>true);computeAttrs()}
+function computeStats(){ST=buildStats(()=>true);SA=computeAttrs(ST);for(const id in SA.p){const x=ST[id]=ST[id]||{};x.tier=SA.p[id].tier;x.ovr=SA.p[id].ovr}}
 
 /* ---------- views ---------- */
 function empty(t,d,tab){return`<div class="card empty"><h3>${t}</h3><p class="mute">${d}</p>${tab?`<button class="btn pri" data-act="go" data-tab="${tab}" type="button">이동하기</button>`:''}</div>`}
@@ -602,15 +605,36 @@ function pushCard(){
 function accountCard(){return`${pushCard()}<h2>앱</h2><div class="card">${isStandalone()?'<p style="margin:0">홈 화면 앱으로 사용 중이에요.</p>':`<p style="margin:0 0 10px">홈 화면에 설치하면 주소창 없이 앱처럼 쓸 수 있어요.</p><button class="btn pri" style="width:100%" data-act="install" type="button">앱으로 설치하기</button>`}</div>
   <h2>계정</h2><div class="card"><p style="margin:0">${esc(authUser?.displayName||'')}<br><span class="mute">${esc(authUser?.email||'')}</span></p>
   <p class="mute">앱 버전 ${esc(APP_VERSION)}${ui.newVer?' · 새 버전 있음':''}</p><div class="btnrow"><button class="btn" data-act="${ui.newVer?'doUpdate':'checkUpdate'}" type="button">${ui.newVer?'지금 업데이트':'업데이트 확인'}</button><button class="btn warn" data-act="logout" type="button">로그아웃</button></div></div>`}
+/* 최근 참여한 5일 각각의 시점에서 다시 계산한 OVR·티어 */
+function ovrHistory(pid){
+  const days=weeks().filter(w=>dayMatches(w.id).length&&dayPeople(w).includes(pid)).slice(0,5).reverse();
+  return days.map(w=>{const f=id=>id<=w.id;const a=computeAttrs(buildStats(f),f);const o=a.p[pid];return{id:w.id,ovr:o?o.ovr:null,tier:o?o.tier:null}}).filter(x=>x.ovr!=null)}
+const TIER_COL={'t-pro':'#ff6a13','t-semi':'#2a6cff','t-ama':'#0f9d8a','t-beg':'#8a93a6'};
+function ovrChart(){const H=ovrHistory(me);if(!H.length)return'';
+  const short=id=>{const d=new Date(id+'T00:00:00');return(d.getMonth()+1)+'.'+d.getDate()};
+  const vs=H.map(h=>h.ovr);let lo=Math.min(...vs),hi=Math.max(...vs);const pad=Math.max(1.5,(6-(hi-lo))/2);lo-=pad;hi+=pad;
+  const W=320,T=26,B=118,L=58,Rr=310,sh=l=>l.replace('아마추어','아마').replace('세미프로','세미').replace('비기너','비기'),x=i=>H.length===1?(L+Rr)/2:L+18+(Rr-L-36)*i/(H.length-1),y=v=>B-(v-lo)/(hi-lo)*(B-T);
+  let grid='';for(let v=Math.ceil((lo-TIER_BASE)/TIER_STEP)*TIER_STEP+TIER_BASE;v<=hi;v+=TIER_STEP){const t=tierFromOvr(v+0.01);
+    grid+=`<line x1="${L}" x2="${Rr}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)" stroke-dasharray="3 4"/><text x="${L-6}" y="${(y(v)+3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="${TIER_COL[t.cls]}" font-weight="700">${esc(sh(t.label))} <tspan fill="var(--mute)" font-weight="400">${v}</tspan></text>`}
+  const line=H.map((h,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(h.ovr).toFixed(1)).join('');
+  const pts=H.map((h,i)=>{const prev=H[i-1];const ch=prev&&prev.tier&&h.tier&&prev.tier.label!==h.tier.label?(h.ovr>prev.ovr?'▲':'▼'):'';const c=TIER_COL[h.tier?.cls]||'#8a93a6';
+    return`<circle cx="${x(i).toFixed(1)}" cy="${y(h.ovr).toFixed(1)}" r="5" fill="#fff" stroke="var(--acc)" stroke-width="2.5"/>
+    <text x="${x(i).toFixed(1)}" y="${(y(h.ovr)-10).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink)">${h.ovr.toFixed(1)}</text>
+    <text x="${x(i).toFixed(1)}" y="${B+18}" text-anchor="middle" font-size="11" fill="var(--mute)">${short(h.id)}</text>
+    <text x="${x(i).toFixed(1)}" y="${B+34}" text-anchor="middle" font-size="11" font-weight="700" fill="${c}">${ch?`<tspan>${ch}</tspan>`:''}${esc(h.tier?sh(h.tier.label):'—')}</text>`}).join('');
+  const first=H[0],last=H[H.length-1],diff=last.ovr-first.ovr;
+  return`<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><div class="row" style="justify-content:space-between"><b>최근 ${H.length}경기 OVR · 티어</b>${H.length>1?`<span class="mute" style="font-size:13px;font-weight:700;color:${diff>0.05?'var(--acc)':diff<-0.05?'var(--no)':'var(--mute)'}">${diff>0.05?'+':''}${diff.toFixed(1)}</span>`:''}</div>
+  <svg viewBox="0 0 ${W} ${B+42}" width="100%" role="img" aria-label="최근 OVR ${H.map(h=>short(h.id)+' '+h.ovr.toFixed(1)).join(', ')}">${grid}<path d="${line}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/>${pts}</svg>
+  <p class="mute" style="margin:0;font-size:12px">각 날짜까지의 기록으로 다시 계산한 OVR이에요. ▲▼는 티어가 바뀐 날이에요.</p></div>`}
 function myRadar(){const o=SA.p&&SA.p[me];const d=o?o.days:0;
-  if(!d)return`<h2>내 능력치</h2><div class="card"><p style="margin:0">경기에 참여하면 능력치 오각형이 나타나요.</p></div>`;
+  if(!o)return`<h2>내 능력치</h2><div class="card"><p style="margin:0">경기에 참여하면 능력치 오각형이 나타나요.</p></div>`;
   const sorted=ATTRS.slice().sort((a,b)=>o.val[b[0]]-o.val[a[0]]);const spread=o.val[sorted[0][0]]-o.val[sorted[4][0]];
   const strong=spread<0.3?'아직 두드러진 부문이 없어요 (고른 능력치)':sorted.slice(0,2).map(x=>x[1]).join(' · ');
   return`<h2>내 능력치</h2><div class="card"><div class="row" style="justify-content:space-between;align-items:flex-end">
-    <div><span style="font:700 44px/1 'Barlow Condensed',sans-serif;color:var(--acc)">${o.ovr.toFixed(1)}</span> <span class="mute" style="font-weight:700">/ 100 OVR</span></div>
+    <div><span style="font:700 44px/1 'Barlow Condensed',sans-serif;color:var(--acc)">${o.ovr.toFixed(1)}</span> <span class="mute" style="font-weight:700">/ 100 OVR</span>${d?'':' '+tierTag(null)}</div>
     <div class="row mute" style="gap:12px;font-size:12px"><span class="row" style="gap:5px"><span style="width:12px;height:12px;border-radius:3px;background:rgba(21,112,255,.25);border:2px solid var(--acc)"></span>나</span><span class="row" style="gap:5px"><span style="width:14px;border-top:2px dashed #9aa3b2"></span>팀 평균</span></div></div>
   ${radarSvg(o.val,SA.team)}<div style="background:var(--accSoft);border-radius:12px;padding:10px 12px;margin-top:6px"><span style="font-size:12px;font-weight:700;color:var(--acc)">강점</span><div style="font-weight:700">${strong}</div></div>
-  <p class="mute" style="margin:8px 0 0;font-size:12px">최근 ${d}일(최대 5일) 기준, 항목당 20점이에요. 기본 점수는 내 총평 평균에 따라 정해지고${o.rating!=null?' (지금 '+o.base.toFixed(1)+'점)':' (총평이 없어서 12점)'}, 부문별 베스트로 뽑힐 때마다 +0.07, 골·어시스트 1개마다 슈팅·패스 +0.03씩 더해져요. 체력은 경기를 많이 뛴 정도와 참여율, 수비는 내가 뛴 경기의 실점이 조금씩 반영돼요.</p></div>`}
+  ${d?ovrChart():''}<p class="mute" style="margin:8px 0 0;font-size:12px">${d?'':'아직 경기한 날이 없어서 평점 5점 기준 기본 능력치(항목당 12점)예요. 경기에 참여하면 티어가 정해져요. '}${d?'최근 '+d+'일(최대 5일) 기준, ':''}항목당 20점이에요. 기본 점수는 내 총평 평균에 따라 정해지고${o.rating!=null?' (지금 '+o.base.toFixed(1)+'점)':' (총평이 없어서 12점)'}, 부문별 베스트로 뽑힐 때마다 +0.07, 골·어시스트 1개마다 슈팅·패스 +0.03씩 더해져요. 체력은 경기를 많이 뛴 정도와 참여율, 수비는 내가 뛴 경기의 실점이 조금씩 반영돼요.</p></div>`}
 function myComments(){const short=id=>{const d=new Date(id+'T00:00:00');return isNaN(d)?id:(d.getMonth()+1)+'.'+d.getDate()};
   const list=S.ratings.filter(r=>r.day&&r.match<=todayStr()&&r.rater!==me&&r.comments&&typeof r.comments[me]==='string'&&r.comments[me].trim()).sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,10);
   if(!list.length)return'';
@@ -646,9 +670,9 @@ function vRank(){
   const per=ui.rankPeriod&&rankMonths().includes(ui.rankPeriod)?ui.rankPeriod:'all';const monthly=per!=='all';
   const STP=monthly?buildStats(id=>id.startsWith(per)):ST;
   const sortLbl=k=>k==='tier'&&monthly?'평점':RANK_SORTS[k];
-  const val=(x,k)=>k==='tier'?(monthly?(x.ravg??-1):(x.tier?x.tier.avg:-1)):k==='win'?(x.played?x.w/x.played:-1):x[k];
+  const val=(x,k)=>k==='tier'?(monthly?(x.ravg??-1):(x.ovr??-1)):k==='win'?(x.played?x.w/x.played:-1):x[k];
   const rows=S.players.map(p=>({p,x:STP[p.id]})).sort((A,B)=>val(B.x,ui.sort)-val(A.x,ui.sort)||B.x.g-A.x.g||A.p.name.localeCompare(B.p.name,'ko'));
-  const show=x=>ui.sort==='tier'?(monthly?(x.ravg!=null?x.ravg.toFixed(2):'—'):(x.tier?x.tier.avg.toFixed(1):'—')):ui.sort==='att'?Math.round(x.att*100)+'%':ui.sort==='win'?(x.played?Math.round(x.w/x.played*100)+'%':'—'):x[ui.sort];
+  const show=x=>ui.sort==='tier'?(monthly?(x.ravg!=null?x.ravg.toFixed(2):'—'):(x.ovr!=null?x.ovr.toFixed(1):'—')):ui.sort==='att'?Math.round(x.att*100)+'%':ui.sort==='win'?(x.played?Math.round(x.w/x.played*100)+'%':'—'):x[ui.sort];
   let prev=null,rk=0;rows.forEach((r,i)=>{const v=show(r.x);r.rk=(i&&v===prev)?rk:i+1;rk=r.rk;prev=v});
   return`<div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:nowrap">
     <button type="button" class="btn pillsel" data-act="rankPeriodOpen">${monthly?monthLabel(per):'전체 기간'} <span aria-hidden="true">▾</span></button>
@@ -851,7 +875,7 @@ const A={
   tc:b=>{ui.teamCount=+b.dataset.n;render()},
   draw:b=>{const w=curWeek();if((w.teams||[]).length&&!arm(b.dataset.k))return;ui.armed=null;
     const n=ui.teamCount;let arr=attendees(w).map(id=>({id,r:Math.random()}));arr.sort((x,y)=>x.r-y.r);
-    if(ui.balance)arr=arr.map(x=>({id:x.id,s:(ST[x.id]?.tier?.avg??60)+Math.random()*1.5})).sort((x,y)=>y.s-x.s);
+    if(ui.balance)arr=arr.map(x=>({id:x.id,s:(ST[x.id]?.ovr??60)+Math.random()*1.5})).sort((x,y)=>y.s-x.s);
     const teams=TEAMS.slice(0,n).map(t=>({name:t.name,color:t.c,members:[]}));
     arr.forEach((x,i)=>{const r=Math.floor(i/n),k=i%n;teams[ui.balance&&r%2?n-1-k:k].members.push(x.id)});
     ui.showDraw=false;save('weeks',{...w,teams});toast(n+'팀으로 짰어요')},
