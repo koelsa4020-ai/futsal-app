@@ -233,7 +233,7 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 /* 앱 버전: 새로 배포할 때마다 바꿔야 팀원 앱에 업데이트 알림이 떠요. */
-const APP_VERSION='2026.12.03-1';
+const APP_VERSION='2026.12.03-2';
 /* Firebase 설정: Firebase 콘솔의 firebaseConfig 값을 넣으면 팀원끼리 데이터가 공유돼요. null이면 이 기기에만 저장. */
 const FIREBASE_CONFIG={apiKey:"AIzaSyA0wldDjmLZsEFJJqKwHGrVlgu0UOdNn84",authDomain:"futsal-app-b590a.firebaseapp.com",projectId:"futsal-app-b590a",storageBucket:"futsal-app-b590a.firebasestorage.app",messagingSenderId:"274369569582",appId:"1:274369569582:web:03a5876763f61a9d49d0bf"};
 const FB='https://www.gstatic.com/firebasejs/11.0.2/';
@@ -327,6 +327,16 @@ function remove(c,id){S[c]=S[c].filter(x=>x.id!==id);render();return queue(c+'/'
 /* ---------- helpers ---------- */
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),2200)}
 const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+/* 평가 기간: 경기 당일 ~ 다음 날 24시. 기간이 끝나거나 참여자 전원이 평가하면 랭킹·OVR·MVP 등에 반영 */
+const dayAdd=(id,n)=>{const d=new Date(id+'T00:00:00');d.setDate(d.getDate()+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const rateDeadline=wid=>dayAdd(wid,1);
+const rateOpenDay=wid=>wid<=todayStr()&&todayStr()<=rateDeadline(wid);
+const raterIds=w=>dayPeople(w).filter(p=>!isGuest(p)&&P(p));
+const ratedIds=wid=>new Set(S.ratings.filter(r=>r.day&&r.match===wid).map(r=>r.rater));
+let finalMemo={};
+function ratingsFinal(wid){if(wid in finalMemo)return finalMemo[wid];let v=todayStr()>rateDeadline(wid);
+  if(!v){const w=S.weeks.find(x=>x.id===wid);if(w&&dayMatches(wid).length){const ps=raterIds(w),done=ratedIds(wid);v=ps.length>0&&ps.every(p=>done.has(p))}}
+  return finalMemo[wid]=v}
 const lastTime=()=>(weeks().find(w=>w.time)||{}).time||'';
 function fmtDate(s){const d=new Date(s+'T00:00:00');if(isNaN(d))return s;return (d.getMonth()+1)+'월 '+d.getDate()+'일 ('+'일월화수목금토'[d.getDay()]+')'}
 const weeks=()=>[...S.weeks].sort((a,b)=>b.id.localeCompare(a.id));
@@ -363,7 +373,7 @@ function goalsIn(m,pid){return(m.events||[]).filter(e=>!e.og&&e.scorer===pid).le
 /* 경기 날짜가 아직 안 온 일정의 경기는 평가·MVP·능력치 계산에서 제외 */
 const dayMatches=wid=>wid<=todayStr()?S.matches.filter(m=>m.week===wid&&m.status==='done'):[];
 function dayPlayers(wid){const set=new Set();dayMatches(wid).forEach(m=>[...m.a.members,...m.b.members].forEach(p=>set.add(p)));return[...set]}
-function dayRatings(wid){const rs=S.ratings.filter(r=>r.day&&r.match===wid);const agg={};
+function dayRatings(wid){const rs=ratingsFinal(wid)?S.ratings.filter(r=>r.day&&r.match===wid):[];const agg={};
   rs.forEach(r=>Object.entries(r.scores||{}).forEach(([pid,v])=>{v=+v;if(pid===r.rater||!(v>=1&&v<=10))return;(agg[pid]=agg[pid]||[]).push(v)}));
   const avg={};for(const k in agg)avg[k]=agg[k].reduce((a,b)=>a+b,0)/agg[k].length;return{avg,raters:rs.length}}
 /* 팀에 들어가 있어도 불참으로 바꾼 멤버, 삭제된 용병은 화면·경기에서 빠짐 (다시 참석하면 원래 팀으로 돌아옴) */
@@ -386,7 +396,7 @@ let SA={};
    항목당 최대 20점 */
 const ATTR_MAX=20,PICK_PT=0.07,STAT_PT=0.03,BASE_MID=12,BASE_SLOPE=0.35,PLAY_PT=0.8,ATT_PT=0.5,DEF_PT=0.5;
 function computeAttrs(st,wf){st=st||ST;wf=wf||(()=>true);const res={};const get=pid=>res[pid]=res[pid]||{days:0,votes:{},g:0,a:0,m:0,conc:0,share:0};
-  weeks().forEach(w=>{if(!wf(w.id))return;const ms=dayMatches(w.id);if(!ms.length)return;const rs=S.ratings.filter(r=>r.day&&r.match===w.id&&r.best);
+  weeks().forEach(w=>{if(!wf(w.id)||!ratingsFinal(w.id))return;const ms=dayMatches(w.id);if(!ms.length)return;const rs=S.ratings.filter(r=>r.day&&r.match===w.id&&r.best);
     dayPeople(w).filter(p=>!isGuest(p)&&P(p)).forEach(pid=>{const o=get(pid);if(o.days>=5)return;o.days++;
       rs.filter(r=>r.rater!==pid).forEach(r=>ATTRS.forEach(([k])=>{if(Array.isArray(r.best[k])&&r.best[k].includes(pid))o.votes[k]=(o.votes[k]||0)+1}));
       let played=0;ms.forEach(m=>{(m.events||[]).forEach(e=>{if(!e.og&&e.scorer===pid)o.g++;if(e.assist===pid)o.a++});
@@ -416,7 +426,7 @@ function radarSvg(val,team){const cx=150,cy=128,R=92;const pt=(i,v)=>{const a=(-
   return`<svg class="radar" viewBox="-10 -6 320 250" width="100%" role="img" aria-label="능력치 ${ATTRS.map(([k,l])=>l+' '+val[k]).join(', ')}">${grid}${axes}
    ${ts.every(v=>v!=null)?`<polygon points="${poly(ts)}" fill="none" stroke="#9aa3b2" stroke-width="2" stroke-dasharray="5 4"/>`:''}
    <polygon points="${poly(vs)}" fill="rgba(21,112,255,.22)" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/>${vs.map((v,i)=>{const[x,y]=pt(i,v);return`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="var(--acc)"/>`}).join('')}${lab}</svg>`}
-function dayBest(w){if(!dayMatches(w.id).length)return null;const rs=S.ratings.filter(r=>r.day&&r.match===w.id&&r.best);if(!rs.length)return null;
+function dayBest(w){if(!dayMatches(w.id).length||!ratingsFinal(w.id))return null;const rs=S.ratings.filter(r=>r.day&&r.match===w.id&&r.best);if(!rs.length)return null;
   return ATTRS.map(([k,l])=>{const c={};rs.forEach(r=>(Array.isArray(r.best[k])?r.best[k]:[]).forEach(p=>{if(p!==r.rater)c[p]=(c[p]||0)+1}));
     const top=Math.max(0,...Object.values(c));return{k,l,n:top,pids:top?Object.keys(c).filter(p=>c[p]===top).slice(0,2):[]}})}
 const TIER_G=[['비기너','t-beg'],['아마추어','t-ama'],['세미프로','t-semi'],['프로','t-pro']];
@@ -441,7 +451,7 @@ function buildStats(wf){
     x.yes=yes;x.nW=nW;x.att=nW?yes/nW:0;const h=x.hist.slice(0,5);x.tier=null;
     x.ravg=x.hist.length?x.hist.reduce((a,b)=>a+b,0)/x.hist.length:null}
   return st}
-function computeStats(){ST=buildStats(()=>true);SA=computeAttrs(ST);for(const id in SA.p){const x=ST[id]=ST[id]||{};x.tier=SA.p[id].tier;x.ovr=SA.p[id].ovr}}
+function computeStats(){finalMemo={};ST=buildStats(()=>true);SA=computeAttrs(ST);for(const id in SA.p){const x=ST[id]=ST[id]||{};x.tier=SA.p[id].tier;x.ovr=SA.p[id].ovr}}
 
 /* ---------- views ---------- */
 function empty(t,d,tab){return`<div class="card empty"><h3>${t}</h3><p class="mute">${d}</p>${tab?`<button class="btn pri" data-act="go" data-tab="${tab}" type="button">이동하기</button>`:''}</div>`}
@@ -552,17 +562,17 @@ function vMatch(){
     <div class="row" style="margin-top:8px"><label for="mMin">경기 시간</label><input type="number" id="mMin" min="1" max="90" value="${ui.min}" style="width:90px"><span>분</span></div>
     <button class="btn pri big" style="width:100%;margin-top:12px" data-act="start" type="button">경기 시작</button></div>`:(!isMgr()&&ts.length&&!done.length?'<p class="mute">아직 시작한 경기가 없어요. 매니저가 경기를 시작하면 점수가 실시간으로 보여요.</p>':'');
     top=nm+teamsSection(w)}
-  return weekBar(w)+top+standings(w)+dayMvpCard(w)+dayBestCard(w)+dayCommentsCard(w)+(done.length?`<h2>끝난 경기 ${done.length}</h2>${done.map(resultCard).join('')}`:'');
+  return weekBar(w)+top+standings(w)+ratePendingCard(w)+dayMvpCard(w)+dayBestCard(w)+dayCommentsCard(w)+(done.length?`<h2>끝난 경기 ${done.length}</h2>${done.map(resultCard).join('')}`:'');
 }
 function teamKitOf(w){const map={};(w.teams||[]).forEach(t=>t.members.forEach(p=>map[p]=kitFor(t.color)));return pid=>map[pid]}
 function benchOf(w,m){const on=new Set([...m.a.members,...m.b.members]);const all=new Set([...(w.teams||[]).flatMap(t=>effMembers(w,t)),...attendees(w)]);return[...all].filter(p=>!on.has(p))}
 function dayBestCard(w){const B=dayBest(w);if(!B)return'';const kit=teamKitOf(w);
   return`<h2>오늘의 부문별 베스트</h2><div class="card"><div class="bestg">${B.map(b=>`<div><span class="k">${b.l}왕</span>${b.pids.length?avOf(b.pids[0],48,kit(b.pids[0])):'<span class="av" style="width:48px;height:48px;background:var(--card)"></span>'}<b>${b.pids.length?b.pids.map(p=>esc(nameOf(p))).join(', '):'—'}</b><span class="mute" style="font-size:12px">${b.n?b.n+'표':'표 없음'}</span></div>`).join('')}</div></div>`}
-function dayCommentsCard(w){if(!dayMatches(w.id).length)return'';const list=[];S.ratings.filter(r=>r.day&&r.match===w.id&&r.comments&&typeof r.comments==='object').forEach(r=>{for(const pid in r.comments){const t=r.comments[pid];if(typeof t==='string'&&t.trim()&&P(pid))list.push({pid,t:t.trim(),at:r.at||0})}});
+function dayCommentsCard(w){if(!dayMatches(w.id).length||!ratingsFinal(w.id))return'';const list=[];S.ratings.filter(r=>r.day&&r.match===w.id&&r.comments&&typeof r.comments==='object').forEach(r=>{for(const pid in r.comments){const t=r.comments[pid];if(typeof t==='string'&&t.trim()&&P(pid))list.push({pid,t:t.trim(),at:r.at||0})}});
   if(!list.length)return'';list.sort((a,b)=>b.at-a.at);const kit=teamKitOf(w);
   return`<h2>오늘의 한마디 <span class="mute" style="font-weight:400">${list.length}개 · 익명</span></h2><div class="card">${list.slice(0,30).map(c=>`<div class="mrow" style="align-items:flex-start">${avOf(c.pid,36,kit(c.pid))}<div class="grow"><b style="font-size:14px">${esc(nameOf(c.pid))}에게</b><div>${esc(c.t)}</div></div></div>`).join('')}</div>`}
 function dayMvpCard(w){if(!dayMatches(w.id).length)return'';const R=dayRatings(w.id);
-  if(!R.raters)return`<h2>오늘의 MVP</h2><div class="card"><p class="mute" style="margin:0">MY 탭에서 오늘 참여자들을 평가하면 팀별 MVP가 정해져요.</p></div>`;
+  if(!R.raters)return'';
   const list=dayMvps(w,R);
   return`<h2>오늘의 MVP <span class="mute" style="font-weight:400">평가 ${R.raters}명</span></h2><div class="card">${list.map(x=>`<div class="prow">${x.best?avOf(x.best.pid,44,kitFor(x.team.color)):'<span class="av" style="width:44px;height:44px;background:var(--soft)"></span>'}<div class="who"><b>${x.best?esc(nameOf(x.best.pid)):'—'}</b><div class="sub"><span class="dot" style="--tc:${esc(x.team.color)};display:inline-block;width:9px;height:9px"></span> ${esc(x.team.name)}</div></div>${x.best?`<span class="pill p-yes">${x.best.v.toFixed(1)}점</span>`:''}</div>`).join('')}</div>`}
 function vRate(){
@@ -574,9 +584,15 @@ function vRate(){
     return`<div class="card"><div class="row" style="justify-content:space-between"><span><b>${esc(fmtDate(w.id))}</b><br><span class="mute">${n}경기 · 평가할 참여자 ${dayPeople(w).filter(p=>!isGuest(p)).length-1}명</span></span>
     <button class="btn ${done?'':'pri'}" data-act="rateOpen" data-id="${esc(w.id)}" type="button">${done?'평가 수정':'평가하기'}</button></div></div>`}).join('')}`;
 }
-function pendingDays(){if(!me||!P(me))return[];return weeks().filter(w=>dayMatches(w.id).length&&dayPeople(w).includes(me)&&!S.ratings.some(r=>r.id===w.id+'__'+me&&r.day))}
-function rateRow(w,done){return`<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span><b>${esc(fmtDate(w.id))}</b><br><span class="mute">${dayMatches(w.id).length}경기 · 평가할 참여자 ${dayPeople(w).filter(p=>!isGuest(p)).length-1}명</span></span>
-  <button class="btn ${done?'':'pri'}" data-act="rateOpen" data-id="${esc(w.id)}" type="button">${done?'평가 수정':'평가하기'}</button></div></div>`}
+function pendingDays(){if(!me||!P(me))return[];return weeks().filter(w=>dayMatches(w.id).length&&rateOpenDay(w.id)&&dayPeople(w).includes(me)&&!S.ratings.some(r=>r.id===w.id+'__'+me&&r.day))}
+function rateRow(w,done){const open=rateOpenDay(w.id);return`<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span><b>${esc(fmtDate(w.id))}</b><br><span class="mute">${dayMatches(w.id).length}경기 · ${open?esc(deadlineTxt(w.id))+' 마감':'평가 마감'}</span></span>
+  ${open?`<button class="btn ${done?'':'pri'}" data-act="rateOpen" data-id="${esc(w.id)}" type="button">${done?'평가 수정':'평가하기'}</button>`:`<span class="pill">${done?'평가 완료':'미평가'}</span>`}</div></div>`}
+function deadlineTxt(wid){const d=rateDeadline(wid);return(d===todayStr()?'오늘':fmtDate(d))+' 24시'}
+/* 경기 탭: 평가 진행 중 안내 (반영 전) */
+function ratePendingCard(w){if(!dayMatches(w.id).length||ratingsFinal(w.id))return'';const ps=raterIds(w),done=ratedIds(w.id),n=ps.filter(p=>done.has(p)).length;
+  const mine=me&&ps.includes(me)&&!done.has(me);
+  return`<div class="card" style="background:var(--accSoft);border:0"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span><b>평가 진행 중</b> <span class="mute">${n}/${ps.length}명 완료</span><br><span class="mute" style="font-size:13px">${esc(deadlineTxt(w.id))}에 마감돼요. 모두 평가하거나 마감되면 MVP·베스트·한마디가 공개되고 랭킹에 반영돼요.</span></span>
+  ${mine?`<button class="btn pri" data-act="rateOpen" data-id="${esc(w.id)}" type="button">평가하기</button>`:''}</div></div>`}
 const isStandalone=()=>{try{return matchMedia('(display-mode: standalone)').matches||navigator.standalone===true}catch(e){return false}};
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;render()});
@@ -612,7 +628,7 @@ function accountCard(){return`${pushCard()}<h2>앱</h2><div class="card">${isSta
   <p class="mute">앱 버전 ${esc(APP_VERSION)}${ui.newVer?' · 새 버전 있음':''}</p><div class="btnrow"><button class="btn" data-act="${ui.newVer?'doUpdate':'checkUpdate'}" type="button">${ui.newVer?'지금 업데이트':'업데이트 확인'}</button><button class="btn warn" data-act="logout" type="button">로그아웃</button></div></div>`}
 /* 최근 참여한 5일 각각의 시점에서 다시 계산한 OVR·티어 */
 function ovrHistory(pid){
-  const days=weeks().filter(w=>dayMatches(w.id).length&&dayPeople(w).includes(pid)).slice(0,5).reverse();
+  const days=weeks().filter(w=>dayMatches(w.id).length&&ratingsFinal(w.id)&&dayPeople(w).includes(pid)).slice(0,5).reverse();
   return days.map(w=>{const f=id=>id<=w.id;const a=computeAttrs(buildStats(f),f);const o=a.p[pid];return{id:w.id,ovr:o?o.ovr:null,tier:o?o.tier:null}}).filter(x=>x.ovr!=null)}
 const TIER_COL={'t-pro':'#ff6a13','t-semi':'#2a6cff','t-ama':'#0f9d8a','t-beg':'#8a93a6'};
 function ovrChart(){const H=ovrHistory(me);if(!H.length)return'';
@@ -649,7 +665,7 @@ function myRadar(){const o=SA.p&&SA.p[me];const d=o?o.days:0;
   ${radarSvg(o.val,SA.team)}<div style="background:var(--accSoft);border-radius:12px;padding:10px 12px;margin-top:6px"><span style="font-size:12px;font-weight:700;color:var(--acc)">강점</span><div style="font-weight:700">${strong}</div></div>
   ${d?ovrChart():ovrEmpty()}<p class="mute" style="margin:8px 0 0;font-size:12px">${d?'':'아직 경기한 날이 없어서 평점 5점 기준 기본 능력치(항목당 12점)예요. 경기에 참여하면 티어가 정해져요. '}${d?'최근 '+d+'일(최대 5일) 기준, ':''}항목당 20점이에요. 기본 점수는 내 총평 평균에 따라 정해지고${o.rating!=null?' (지금 '+o.base.toFixed(1)+'점)':' (총평이 없어서 12점)'}, 부문별 베스트로 뽑힐 때마다 +0.07, 골·어시스트 1개마다 슈팅·패스 +0.03씩 더해져요. 체력은 경기를 많이 뛴 정도와 참여율, 수비는 내가 뛴 경기의 실점이 조금씩 반영돼요.</p></div>`}
 function myComments(){const short=id=>{const d=new Date(id+'T00:00:00');return isNaN(d)?id:(d.getMonth()+1)+'.'+d.getDate()};
-  const list=S.ratings.filter(r=>r.day&&r.match<=todayStr()&&r.rater!==me&&r.comments&&typeof r.comments[me]==='string'&&r.comments[me].trim()).sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,10);
+  const list=S.ratings.filter(r=>r.day&&r.match<=todayStr()&&ratingsFinal(r.match)&&r.rater!==me&&r.comments&&typeof r.comments[me]==='string'&&r.comments[me].trim()).sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,10);
   if(!list.length)return'';
   return`<h2>받은 코멘트</h2>${list.map(r=>`<div class="quote"><p>${esc(r.comments[me])}</p><span class="mute" style="font-size:12px">${esc(short(r.match))} · 익명</span></div>`).join('')}`}
 function vMy(){
@@ -940,7 +956,7 @@ const A={
   gAssist:b=>addEvent({scorer:sh.scorer,assist:b.dataset.pid||null,og:false}),
   gOg:b=>addEvent({scorer:b.dataset.pid,assist:null,og:true}),
   rmEv:b=>{const m=liveMatch();if(m)save('matches',{...m,events:(m.events||[]).filter(e=>e.id!==b.dataset.id)})},
-  rateOpen:b=>{const wid=b.dataset.id;const ex=S.ratings.find(r=>r.id===wid+'__'+me&&r.day);const draft={};
+  rateOpen:b=>{const wid=b.dataset.id;if(!rateOpenDay(wid))return toast(wid>todayStr()?'경기 당일부터 평가할 수 있어요':'평가 기간이 끝났어요 (경기 다음 날 24시까지)');const ex=S.ratings.find(r=>r.id===wid+'__'+me&&r.day);const draft={};
     {const w=S.weeks.find(x=>x.id===wid);if(w)dayPeople(w).forEach(pid=>{if(pid!==me&&!isGuest(pid))draft[pid]=ex?.scores?.[pid]??5})}
     const best={};ATTRS.forEach(([k])=>best[k]=Array.isArray(ex?.best?.[k])?ex.best[k].filter(p=>p in draft).slice(0,3):[]);
     const cmts={};if(ex&&ex.comments&&typeof ex.comments==='object')for(const pid in ex.comments)if(pid in draft)cmts[pid]=String(ex.comments[pid]).slice(0,100);
@@ -948,7 +964,7 @@ const A={
   rateStep:b=>{sh.step=Math.max(0,Math.min(6,sh.step+(+b.dataset.d)));drawSheet();panel.scrollTop=0},
   bestPick:b=>{const k=ATTRS[sh.step-1][0],pid=b.dataset.pid;const cur=(sh.best[k]||[]).slice();const i=cur.indexOf(pid);if(i>=0)cur.splice(i,1);else{if(cur.length>=3)cur.shift();cur.push(pid)}sh.best[k]=cur;drawSheet()},
   cmtPick:b=>{const pid=b.dataset.pid;if(pid in sh.cmts)delete sh.cmts[pid];else sh.cmts[pid]='';drawSheet();if(pid in sh.cmts){const t=panel.querySelector(`textarea[data-cpid="${CSS.escape(pid)}"]`);if(t)t.focus()}},
-  rateSave:()=>{const wid=sh.wid;const comments={};for(const pid in sh.cmts){const t=String(sh.cmts[pid]||'').trim().slice(0,100);if(t)comments[pid]=t}
+  rateSave:()=>{const wid=sh.wid;if(!rateOpenDay(wid)){closeSheet();return toast('평가 기간이 끝나서 저장하지 못했어요')}const comments={};for(const pid in sh.cmts){const t=String(sh.cmts[pid]||'').trim().slice(0,100);if(t)comments[pid]=t}
     save('ratings',{id:wid+'__'+me,match:wid,week:wid,day:true,rater:me,scores:{...sh.draft},best:sh.best,comments,at:Date.now()});closeSheet();toast('평가를 저장했어요')},
   lookOpen:()=>{const mp=P(me);if(!mp)return;openSheet({type:'look',kit:'home',look:{...baseLook(mp.name),...cleanLook(mp.look)}})},
   lookSet:b=>{let v;try{v=JSON.parse(b.dataset.v)}catch(e){return}sh.look={...sh.look,[b.dataset.k]:v};drawSheet()},
