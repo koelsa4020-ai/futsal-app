@@ -233,7 +233,7 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 /* 앱 버전: 새로 배포할 때마다 바꿔야 팀원 앱에 업데이트 알림이 떠요. */
-const APP_VERSION='2026.11.30-4';
+const APP_VERSION='2026.12.03-1';
 /* Firebase 설정: Firebase 콘솔의 firebaseConfig 값을 넣으면 팀원끼리 데이터가 공유돼요. null이면 이 기기에만 저장. */
 const FIREBASE_CONFIG={apiKey:"AIzaSyA0wldDjmLZsEFJJqKwHGrVlgu0UOdNn84",authDomain:"futsal-app-b590a.firebaseapp.com",projectId:"futsal-app-b590a",storageBucket:"futsal-app-b590a.firebasestorage.app",messagingSenderId:"274369569582",appId:"1:274369569582:web:03a5876763f61a9d49d0bf"};
 const FB='https://www.gstatic.com/firebasejs/11.0.2/';
@@ -547,7 +547,8 @@ function vMatch(){
     ${(()=>{const bench=benchOf(w,live);const tk=teamKitOf(w);return bench.length||isMgr()?poolCard('벤치 · 대기',bench,isMgr()?{ctx:'match',zone:'bench',kitOf:tk}:{kitOf:tk},isMgr()?(bench.length?'경기에 안 뛰는 팀·미배치 선수예요. 지원 들어가면 끌어다 놓으세요.':'빠지는 선수를 여기로 끌어다 놓으세요.'):''):''})()}
     <details class="plain" id="teamsDet" ${ui.openTeams?'open':''}><summary>오늘 팀 구성 보기</summary>${teamsSection(w)}</details>`;
   }else{const ts=w.teams||[];
-    const nm=isMgr()&&ts.length>=2&&w.id>todayStr()?`<div class="card"><p class="mute" style="margin:0">경기는 ${esc(fmtDate(w.id))} 당일부터 시작할 수 있어요. 팀은 미리 짜 둘 수 있어요.</p></div>`:isMgr()&&ts.length>=2?`<div class="card"><h3>새 경기</h3><div class="row"><select id="mA" class="grow" aria-label="첫 번째 팀">${ts.map((t,i)=>`<option value="${i}"${i===0?' selected':''}>${esc(t.name)}</option>`).join('')}</select><span class="mute">vs</span><select id="mB" class="grow" aria-label="두 번째 팀">${ts.map((t,i)=>`<option value="${i}"${i===1?' selected':''}>${esc(t.name)}</option>`).join('')}</select></div>
+    const pk=matchPick(w,ts);
+    const nm=isMgr()&&ts.length>=2&&w.id>todayStr()?`<div class="card"><p class="mute" style="margin:0">경기는 ${esc(fmtDate(w.id))} 당일부터 시작할 수 있어요. 팀은 미리 짜 둘 수 있어요.</p></div>`:isMgr()&&ts.length>=2?`<div class="card"><h3>새 경기</h3><div class="row"><select id="mA" class="grow" aria-label="첫 번째 팀">${ts.map((t,i)=>`<option value="${i}"${i===pk[0]?' selected':''}>${esc(t.name)}</option>`).join('')}</select><span class="mute">vs</span><select id="mB" class="grow" aria-label="두 번째 팀">${ts.map((t,i)=>`<option value="${i}"${i===pk[1]?' selected':''}>${esc(t.name)}</option>`).join('')}</select></div>
     <div class="row" style="margin-top:8px"><label for="mMin">경기 시간</label><input type="number" id="mMin" min="1" max="90" value="${ui.min}" style="width:90px"><span>분</span></div>
     <button class="btn pri big" style="width:100%;margin-top:12px" data-act="start" type="button">경기 시작</button></div>`:(!isMgr()&&ts.length&&!done.length?'<p class="mute">아직 시작한 경기가 없어요. 매니저가 경기를 시작하면 점수가 실시간으로 보여요.</p>':'');
     top=nm+teamsSection(w)}
@@ -754,6 +755,12 @@ function render(){
   if(fid){const n=document.getElementById(fid);if(n){n.value=fv;n.focus()}}
   tick();
 }
+/* 새 경기 대진: 매니저가 고른 값을 기억하고, 없으면 가장 오래 쉰 두 팀을 추천 */
+function matchPick(w,ts){const n=ts.length,p=ui.mPick;
+  if(p&&p.week===w.id&&p.a<n&&p.b<n&&p.a!==p.b)return[p.a,p.b];
+  const last=Array(n).fill(-1),cnt=Array(n).fill(0);
+  S.matches.filter(m=>m.week===w.id).forEach(m=>{const t=m.startedAt||m.createdAt||0;[m.a,m.b].forEach(x=>{if(x&&x.i<n){cnt[x.i]++;last[x.i]=Math.max(last[x.i],t)}})});
+  const ord=[...Array(n).keys()].sort((a,b)=>last[a]-last[b]||cnt[a]-cnt[b]||a-b);return ord.slice(0,2).sort((a,b)=>a-b)}
 function tick(){document.querySelectorAll('[data-clock]').forEach(el=>{const m=S.matches.find(x=>x.id===el.dataset.clock);if(!m)return;
   const rem=m.minutes*60-elapsed(m);el.classList.toggle('over',rem<0);
   el.innerHTML=(rem<0?'+'+mmss(-rem):mmss(rem))+'<small>'+(m.pausedAt?'일시정지':rem<0?'추가 시간':'남은 시간')+'</small>'})}
@@ -919,7 +926,7 @@ const A={
   dragPick:b=>{if(Date.now()-(ui.justDragged||0)<400)return;openSheet({type:'move',ctx:b.dataset.drag,pid:b.dataset.pid,from:b.dataset.from})},
   moveTo:b=>{const x=sh;closeSheet();onDrop(x.ctx,x.pid,x.from,b.dataset.zone)},
   start:()=>{const w=curWeek();if(w.id>todayStr())return toast('경기 당일부터 시작할 수 있어요');const ia=+$('#mA').value,ib=+$('#mB').value,min=Math.max(1,Math.min(90,+$('#mMin').value||12));
-    if(ia===ib)return toast('서로 다른 두 팀을 골라 주세요');ui.min=min;const T=i=>({i,name:w.teams[i].name,color:w.teams[i].color,members:effMembers(w,w.teams[i])});
+    if(ia===ib)return toast('서로 다른 두 팀을 골라 주세요');ui.min=min;ui.mPick=null;const T=i=>({i,name:w.teams[i].name,color:w.teams[i].color,members:effMembers(w,w.teams[i])});
     save('matches',{id:'m'+newId(),week:w.id,a:T(ia),b:T(ib),minutes:min,status:'live',startedAt:Date.now(),pausedTotal:0,pausedAt:null,events:[],createdAt:Date.now()})},
   pause:()=>{const m=liveMatch();if(!m)return;const now=Date.now();save('matches',m.pausedAt?{...m,pausedTotal:(m.pausedTotal||0)+now-m.pausedAt,pausedAt:null}:{...m,pausedAt:now})},
   endMatch:b=>{if(!arm(b.dataset.k))return;const m=liveMatch();if(!m)return;const sc=score(m);
@@ -1005,7 +1012,7 @@ function onClick(e){const b=e.target.closest('[data-act]');if(!b||b.disabled)ret
   const f=A[act];if(f)f(b)}
 document.addEventListener('click',e=>{if(e.target.closest('#tabs')){const b=e.target.closest('[data-tab]');if(b)A.go(b);return}if(e.target.closest('#meBtn'))return A.pickMe();if(e.target.closest('#app,#panel,#note'))onClick(e)});
 document.addEventListener('toggle',e=>{if(e.target.id==='teamsDet')ui.openTeams=e.target.open},true);
-document.addEventListener('change',e=>{if(e.target.id==='weekSel'){ui.week=e.target.value;render()}if(e.target.id==='balance')ui.balance=e.target.checked});
+document.addEventListener('change',e=>{if(e.target.id==='weekSel'){ui.week=e.target.value;render()}if(e.target.id==='balance')ui.balance=e.target.checked;if(e.target.id==='mA'||e.target.id==='mB'){const w=curWeek();ui.mPick={week:w&&w.id,a:+$('#mA').value,b:+$('#mB').value}}if(e.target.id==='mMin'){const v=+e.target.value;if(v>=1&&v<=90)ui.min=v}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'){const m={renameInput:'renameSave',guestName:isMgr()?'addGuest':null,teamName:isMgr()?'saveTeam':null,joinName:gate==='bootstrap'?'bootstrap':'join'}[e.target.id];if(m)A[m]()}if(e.key==='Escape')closeSheet()});
 
 /* ---------- auth & boot ---------- */
