@@ -60,6 +60,7 @@ button,input,select{font:inherit;color:inherit}
 .prow .who{flex:1;min-width:0}
 .prow .who b{font-weight:700}
 .prow .sub{font-size:12px;color:var(--mute)}
+.t-inj{background:#ffe3e3;color:#d62b2b}
 .lhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:4px}
 .lhead h2{margin:0}
 .r-pres{background:#111827;color:#fff}
@@ -233,7 +234,7 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 /* 앱 버전: 새로 배포할 때마다 바꿔야 팀원 앱에 업데이트 알림이 떠요. */
-const APP_VERSION='2026.12.07-1';
+const APP_VERSION='2026.12.07-2';
 /* Firebase 설정: Firebase 콘솔의 firebaseConfig 값을 넣으면 팀원끼리 데이터가 공유돼요. null이면 이 기기에만 저장. */
 const FIREBASE_CONFIG={apiKey:"AIzaSyA0wldDjmLZsEFJJqKwHGrVlgu0UOdNn84",authDomain:"futsal-app-b590a.firebaseapp.com",projectId:"futsal-app-b590a",storageBucket:"futsal-app-b590a.firebasestorage.app",messagingSenderId:"274369569582",appId:"1:274369569582:web:03a5876763f61a9d49d0bf"};
 const FB='https://www.gstatic.com/firebasejs/11.0.2/';
@@ -358,6 +359,12 @@ const roleTag=pid=>isPresPid(pid)?' <span class="tag r-pres">회장</span>':isMg
 const MGR_ONLY='매니저만 할 수 있어요';
 /* 지난 경기(날짜가 지난 일정)의 투표는 참여율 기록이라 회장만 수정 */
 const canVote=(pid,wid)=>(wid&&wid<todayStr())?isPres():(isMgr()||(!!me&&pid===me));
+/* 부상: players.injury={at,note}. 등록하면 다가오는 일정은 불참으로, 참석을 누르면 부상 해제 */
+const injOf=pid=>{const p=P(pid);return p&&p.injury?p.injury:null};
+const injTag=pid=>{const j=injOf(pid);return j?` <span class="tag t-inj" title="${esc(j.note||'')}">부상${j.note?' · '+esc(j.note):''}</span>`:''};
+/* 부상 해제: 부상 때문에 자동으로 넣은 불참(다가오는 일정)은 미응답으로 되돌림 */
+function injuryClear(pid){const p=P(pid);if(!p)return;save('players',{...p,injury:null});S.votes.filter(v=>v.pid===pid&&v.injury&&v.status==='no'&&v.week>=todayStr()).forEach(v=>save('votes',{...v,status:null,injury:false,at:Date.now()}))}
+function injuryAutoNo(pid,wids){wids.forEach(wid=>{const id=wid+'__'+pid;if(voteOf(wid,pid)!=='no')save('votes',{id,week:wid,pid,status:'no',injury:true,at:Date.now()})})}
 const voteOf=(wid,pid)=>S.votes.find(v=>v.id===wid+'__'+pid)?.status||null;
 const attendees=w=>[...S.players.filter(p=>voteOf(w.id,p.id)==='yes').map(p=>p.id),...(w.guests||[]).map(g=>g.id)];
 const score=m=>({a:(m.events||[]).filter(e=>e.team==='a').length,b:(m.events||[]).filter(e=>e.team==='b').length});
@@ -460,12 +467,12 @@ function vVote(){
       <div class="ttl">${esc(fmtDate(w.id))} 경기</div>${w.time?`<div style="font-weight:700">${esc(w.time)} 시작${isMgr()&&!past?' <button class="btn ghost" style="padding:2px 8px;min-height:0;font-size:12px" data-act="timeOpen" type="button">변경</button>':''}</div>`:isMgr()&&!past?'<button class="btn ghost" style="padding:4px 10px;min-height:0;font-size:13px;margin:2px 0" data-act="timeOpen" type="button">＋ 경기 시간 정하기</button>':''}
       <div class="mute">참석 ${c.yes}명${(w.guests||[]).length?' · 용병 '+(w.guests||[]).length+'명':''}</div></div></div>
     <div class="bar" aria-hidden="true"><i style="width:${Math.round(c.yes/tot*100)}%"></i><i class="h" style="width:${Math.round(c.hold/tot*100)}%"></i></div>
-    ${past&&!isPres()?`<p class="mute" style="margin:0">지난 경기 투표는 참여율 기록이라 회장만 수정할 수 있어요.${mine?' 내 투표: <b>'+L[mine]+'</b>':''}</p>`:me&&P(me)?`<div class="vote3">${['yes','no','hold'].map(k=>`<button type="button" class="btn ${k}${mine===k?' on':''}" data-act="vote" data-pid="${esc(me)}" data-s="${k}">${L[k]}</button>`).join('')}</div>`:'<p class="mute" style="margin:0">내 계정이 선수와 연결되지 않아 투표할 수 없어요.</p>'}
+    ${past&&!isPres()?`<p class="mute" style="margin:0">지난 경기 투표는 참여율 기록이라 회장만 수정할 수 있어요.${mine?' 내 투표: <b>'+L[mine]+'</b>':''}</p>`:me&&P(me)?`${injOf(me)&&!past?`<p style="margin:0 0 8px;color:#d62b2b;font-size:13px;font-weight:600">부상으로 불참 처리 중이에요${injOf(me).note?' ('+esc(injOf(me).note)+')':''}. 다 나았으면 참석을 눌러 주세요. 부상이 해제돼요.</p>`:''}<div class="vote3">${['yes','no','hold'].map(k=>`<button type="button" class="btn ${k}${mine===k?' on':''}" data-act="vote" data-pid="${esc(me)}" data-s="${k}">${L[k]}</button>`).join('')}</div>`:'<p class="mute" style="margin:0">내 계정이 선수와 연결되지 않아 투표할 수 없어요.</p>'}
   </section>
   <section class="card" style="padding-top:12px;padding-bottom:6px">
     <div class="lhead"><h2>투표 현황</h2><span class="mute" style="font-size:13px">참석 ${c.yes} · 불참 ${c.no} · 보류 ${c.hold} · 미응답 ${c.none}</span></div>
     ${list.map(p=>{const st=voteOf(w.id,p.id);const ctl=((past&&isPres())||(!past&&isMgr()))&&p.id!==me?`<span class="seg">${seg(p.id,st)}</span>`:`<span class="pill p-${st||'none'}">${st?L[st]:'미응답'}</span>`;
-      return`<div class="prow">${avOf(p.id,44)}<div class="who"><b>${esc(p.name)}</b>${roleTag(p.id)}${p.id===me?' <span class="tag t-none">나</span>':''}<div class="sub">${sub(p.id)}</div></div>${ctl}</div>`}).join('')}
+      return`<div class="prow">${avOf(p.id,44)}<div class="who"><b>${esc(p.name)}</b>${roleTag(p.id)}${injTag(p.id)}${p.id===me?' <span class="tag t-none">나</span>':''}<div class="sub">${sub(p.id)}</div></div>${ctl}</div>`}).join('')}
   </section>
   <h2>용병</h2><div class="card">${isMgr()?'<div class="row" style="margin-bottom:10px"><input type="text" id="guestName" class="grow" placeholder="용병 이름" maxlength="20"><button class="btn pri" data-act="addGuest" type="button">추가</button></div>':''}
   <div class="chips">${(w.guests||[]).map(g=>isMgr()?`<button type="button" class="chip g" data-act="rmGuest" data-gid="${esc(g.id)}" aria-label="${esc(g.name)} 삭제">${esc(g.name)} ✕</button>`:`<span class="chip g">${esc(g.name)}</span>`).join('')||'<span class="mute">이번 주 용병이 없어요.</span>'}</div></div>
@@ -698,10 +705,10 @@ function vMembers(){
   return`${!presUid()?`<div class="card" style="border-color:var(--acc)"><h3>회장 등록</h3><p class="mute">아직 회장이 없어요. 회장은 매니저를 지정하거나 해제할 수 있어요. 팀 대표라면 지금 등록하세요.</p><button class="btn pri" data-act="claimPres" type="button">내가 회장으로 등록</button></div>`:''}
   ${isPres()?recordsCard():''}
   <h2>팀 설정</h2><div class="card"><label for="teamName" class="mute">팀 이름</label><div class="row"><input type="text" id="teamName" class="grow" maxlength="24" value="${esc(team.name||'')}" placeholder="우리 풋살팀"><button class="btn" data-act="saveTeam" type="button">저장</button></div></div>
-  <h2>멤버 ${players.length}명</h2><div class="card"><p class="mute" style="margin-top:0">팀원은 앱 주소로 들어와 구글 로그인 후 이름을 입력하면 바로 가입돼요.</p>
-  <ul class="list">${players.map(p=>{const m=isMgrPid(p.id);return`<li><span class="row" style="flex-wrap:nowrap;gap:10px">${avOf(p.id,40)}<span>${esc(p.name)} ${tierTag(ST[p.id]?.tier)}${roleTag(p.id)}${p.id===me?' <span class="tag t-none">나</span>':''}<br><span class="mute">${p.uid?'구글 계정 연결됨':'계정 미연결 (예전 기록)'}</span></span></span>
-    <span class="row"><button class="btn ghost" data-act="renameOpen" data-pid="${esc(p.id)}" type="button">이름 수정</button>${p.uid&&isPres()&&!isPresPid(p.id)?`<button class="btn ghost" data-act="toggleMgr" data-pid="${esc(p.id)}" type="button">${m?'매니저 해제':'매니저 지정'}</button>`:''}${p.uid&&p.id!==me&&!isPresPid(p.id)&&(isPres()||!m)?armBtn('unlink:'+p.id,'연결 해제','ghost'):''}${p.id!==me&&!isPresPid(p.id)&&(isPres()||!m)?armBtn('delPlayer:'+p.id,'삭제','ghost warn'):''}</span></li>`}).join('')||'<li class="mute">아직 멤버가 없어요.</li>'}</ul></div>
-  <p class="mute">이 탭은 회장과 매니저에게만 보여요. 매니저 지정·해제는 회장만 할 수 있어요. 매니저는 투표 일정 올리기, 용병 추가, 팀 짜기, 경기 기록, 멤버 정리를 할 수 있고, 일반 멤버는 본인 참석 투표와 평가, 결과 확인만 할 수 있어요. "연결 해제"를 하면 그 사람은 다시 가입해야 해요.</p>
+  <h2>멤버 ${players.length}명${players.some(p=>p.injury)?` <span class="tag t-inj">부상 ${players.filter(p=>p.injury).length}명</span>`:''}</h2><div class="card"><p class="mute" style="margin-top:0">팀원은 앱 주소로 들어와 구글 로그인 후 이름을 입력하면 바로 가입돼요.</p>
+  <ul class="list">${players.map(p=>{const m=isMgrPid(p.id);return`<li><span class="row" style="flex-wrap:nowrap;gap:10px">${avOf(p.id,40)}<span>${esc(p.name)} ${tierTag(ST[p.id]?.tier)}${roleTag(p.id)}${injTag(p.id)}${p.id===me?' <span class="tag t-none">나</span>':''}<br><span class="mute">${p.uid?'구글 계정 연결됨':'계정 미연결 (예전 기록)'}</span></span></span>
+    <span class="row">${p.injury?`<button class="btn ghost" data-act="injuryOff" data-pid="${esc(p.id)}" type="button">부상 해제</button>`:`<button class="btn ghost" data-act="injuryOpen" data-pid="${esc(p.id)}" type="button">부상 등록</button>`}<button class="btn ghost" data-act="renameOpen" data-pid="${esc(p.id)}" type="button">이름 수정</button>${p.uid&&isPres()&&!isPresPid(p.id)?`<button class="btn ghost" data-act="toggleMgr" data-pid="${esc(p.id)}" type="button">${m?'매니저 해제':'매니저 지정'}</button>`:''}${p.uid&&p.id!==me&&!isPresPid(p.id)&&(isPres()||!m)?armBtn('unlink:'+p.id,'연결 해제','ghost'):''}${p.id!==me&&!isPresPid(p.id)&&(isPres()||!m)?armBtn('delPlayer:'+p.id,'삭제','ghost warn'):''}</span></li>`}).join('')||'<li class="mute">아직 멤버가 없어요.</li>'}</ul></div>
+  <p class="mute">이 탭은 회장과 매니저에게만 보여요. 매니저 지정·해제는 회장만 할 수 있어요. "부상 등록"을 하면 다가오는 일정이 모두 불참으로 바뀌고, 새 일정을 만들 때도 자동으로 불참이 돼요. 본인이 참석을 누르면 부상이 풀려요. 매니저는 투표 일정 올리기, 용병 추가, 팀 짜기, 경기 기록, 멤버 정리를 할 수 있고, 일반 멤버는 본인 참석 투표와 평가, 결과 확인만 할 수 있어요. "연결 해제"를 하면 그 사람은 다시 가입해야 해요.</p>
   <h2>앱 업데이트</h2><div class="card"><div class="row" style="justify-content:space-between"><span>현재 버전 <b>${esc(APP_VERSION)}</b>${ui.newVer?`<br><span style="color:var(--acc)">새 버전 ${esc(ui.newVer)} 있음</span>`:''}</span>
   ${ui.newVer?'<button class="btn pri" data-act="doUpdate" type="button">지금 업데이트</button>':`<button class="btn" data-act="checkUpdate" type="button" ${ui.checking?'disabled':''}>${ui.checking?'확인 중…':'업데이트 확인'}</button>`}</div>
   <p class="mute" style="margin:8px 0 0">새 버전이 나오면 모든 팀원 화면 위에 알림이 떠요. 기록은 서버에 저장돼서 업데이트해도 그대로예요.</p></div>`;
@@ -832,6 +839,10 @@ function drawSheet(){
     <h3 style="margin-top:12px">${ios?'아이폰 (Safari)':'아이폰은 Safari에서'}</h3>${step(1,'Safari로 이 주소를 열어요')}${step(2,'아래쪽 <b>공유</b> 버튼(네모에 위 화살표)을 눌러요')}${step(3,'<b>홈 화면에 추가</b> → 오른쪽 위 <b>추가</b>')}
     <h3 style="margin-top:12px">${ios?'안드로이드는 Chrome에서':'안드로이드 (Chrome)'}</h3>${step(1,'Chrome 오른쪽 위 <b>⋮</b> 메뉴를 눌러요')}${step(2,'<b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 눌러요')}
     <button class="btn ghost" style="width:100%;margin-top:12px" data-act="close" type="button">닫기</button>`;return}
+  if(sh.type==='injury'){const p=P(sh.pid);if(!p){closeSheet();return}
+    panel.innerHTML=`<h2>${esc(p.name)} 부상 등록</h2><p class="mute">다가오는 일정이 모두 불참으로 바뀌고, 부상 중에 새로 만드는 일정도 자동으로 불참이 돼요. ${esc(p.name)} 님이 참석을 누르면 부상이 해제돼요.</p>
+    <input type="text" id="injNote" maxlength="20" placeholder="부위·메모 (선택, 예: 발목)" aria-label="부상 메모">
+    <div class="btnrow" style="margin-top:12px"><button class="btn ghost" data-act="close" type="button">취소</button><button class="btn pri" data-act="injurySave" type="button">부상 등록</button></div>`;return}
   if(sh.type==='time'){const w=S.weeks.find(x=>x.id===sh.wid);if(!w){closeSheet();return}
     panel.innerHTML=`<h2>경기 시간</h2><p class="mute">${esc(fmtDate(w.id))} 경기 시작 시간이에요. 시작 30분 전에 참석자에게 알림이 가요.</p>
     <input type="time" id="weekTime" value="${esc(w.time||lastTime())}" aria-label="경기 시작 시간">
@@ -893,6 +904,11 @@ const A={
     toast(r.ok&&j.sent?'테스트 알림을 보냈어요':'보내지 못했어요'+(j.error?' ('+j.error+')':''))}catch(e){toast('보내지 못했어요')}},
   timeOpen:()=>{const w=curWeek();if(w)openSheet({type:'time',wid:w.id})},
   timeSave:()=>{const w=S.weeks.find(x=>x.id===sh.wid);if(!w)return closeSheet();const t=$('#weekTime')?.value||'';save('weeks',{...w,time:t});closeSheet();toast(t?'경기 시간을 '+t+'로 정했어요':'경기 시간을 지웠어요')},
+  injuryOpen:b=>openSheet({type:'injury',pid:b.dataset.pid}),
+  injurySave:()=>{const p=P(sh.pid);if(!p)return closeSheet();const note=($('#injNote')?.value||'').trim().slice(0,20);
+    save('players',{...p,injury:{at:Date.now(),note,by:me||null}});const up=S.weeks.filter(w=>w.id>=todayStr()).map(w=>w.id);injuryAutoNo(p.id,up);
+    closeSheet();toast(p.name+' 부상 등록'+(up.length?' · 다가오는 일정 '+up.length+'개 불참 처리':''))},
+  injuryOff:b=>{const p=P(b.dataset.pid);if(!p)return;injuryClear(p.id);toast(p.name+' 부상을 해제했어요. 투표는 본인이 다시 해 주세요')},
   renameOpen:b=>openSheet({type:'rename',pid:b.dataset.pid}),
   renameSave:()=>{const p=P(sh.pid);const n=($('#renameInput')?.value||'').trim();if(!p)return closeSheet();if(!n)return toast('이름을 입력해 주세요');if(n===p.name)return closeSheet();
     if(S.players.some(x=>x.id!==p.id&&x.name===n))return toast('같은 이름이 이미 있어요');
@@ -903,9 +919,10 @@ const A={
   toggleDraw:()=>{ui.showDraw=!ui.showDraw;render()},
   toggleNewWeek:()=>{ui.newWeek=!ui.newWeek;render()},
   createWeek:()=>{const d=$('#newWeekDate').value;if(!d)return toast('날짜를 선택해 주세요');if(S.weeks.some(w=>w.id===d)){ui.week=d;ui.newWeek=false;render();return toast('이미 있는 일정이라 그 일정으로 이동했어요')}
-    ui.week=d;ui.newWeek=false;save('weeks',{id:d,time:$('#newWeekTime')?.value||'',guests:[],teams:[],createdAt:Date.now()})},
+    ui.week=d;ui.newWeek=false;save('weeks',{id:d,time:$('#newWeekTime')?.value||'',guests:[],teams:[],createdAt:Date.now()});S.players.filter(p=>p.injury).forEach(p=>injuryAutoNo(p.id,[d]))},
   delWeek:b=>{if(!arm(b.dataset.k))return;const w=curWeek();if(!w)return;S.votes.filter(v=>v.id.startsWith(w.id+'__')).forEach(v=>remove('votes',v.id));ui.week=null;remove('weeks',w.id)},
-  vote:b=>{const w=curWeek();if(!w)return;if(!canVote(b.dataset.pid,w.id))return toast(w.id<todayStr()?'지난 경기 투표는 회장만 수정할 수 있어요':'본인과 매니저만 바꿀 수 있어요');const id=w.id+'__'+b.dataset.pid;const cur=voteOf(w.id,b.dataset.pid);save('votes',{id,week:w.id,pid:b.dataset.pid,status:cur===b.dataset.s?null:b.dataset.s,at:Date.now()});if(cur===b.dataset.s)toast('투표를 취소했어요')},
+  vote:b=>{const w=curWeek();if(!w)return;if(!canVote(b.dataset.pid,w.id))return toast(w.id<todayStr()?'지난 경기 투표는 회장만 수정할 수 있어요':'본인과 매니저만 바꿀 수 있어요');const id=w.id+'__'+b.dataset.pid;const cur=voteOf(w.id,b.dataset.pid);save('votes',{id,week:w.id,pid:b.dataset.pid,status:cur===b.dataset.s?null:b.dataset.s,injury:false,at:Date.now()});if(cur===b.dataset.s)toast('투표를 취소했어요');
+    else if(b.dataset.s==='yes'&&injOf(b.dataset.pid)){injuryClear(b.dataset.pid);toast(b.dataset.pid===me?'부상 해제! 복귀를 환영해요':nameOf(b.dataset.pid)+' 부상을 해제했어요')}},
   addGuest:()=>{const w=curWeek();const n=$('#guestName').value.trim();if(!n)return toast('용병 이름을 입력해 주세요');$('#guestName').value='';save('weeks',{...w,guests:[...(w.guests||[]),{id:'g'+newId(),name:n}]})},
   rmGuest:b=>{const w=curWeek();save('weeks',{...w,guests:(w.guests||[]).filter(g=>g.id!==b.dataset.gid),teams:(w.teams||[]).map(t=>({...t,members:t.members.filter(p=>p!==b.dataset.gid)}))})},
   tc:b=>{ui.teamCount=+b.dataset.n;render()},
@@ -998,7 +1015,7 @@ document.addEventListener('contextmenu',e=>{if(e.target.closest('[data-drag]'))e
 function dropMgr(u){if(u===presUid()){toast('회장은 연결 해제하거나 삭제할 수 없어요');return false}const ms=mgrUids();if(!ms.includes(u))return true;if(!isPres()){toast('매니저는 회장만 바꿀 수 있어요');return false}save('settings',{...teamDoc(),managerUids:ms.filter(x=>x!==u)});return true}
 function addEvent(x){const side=sh.side;const m=S.matches.find(y=>y.id===sh.mid);closeSheet();if(!m||m.status!=='live')return;
   save('matches',{...m,events:[...(m.events||[]),{id:'e'+newId(),team:side,sec:Math.floor(elapsed(m)),...x}]});toast(x.og?'자책골 기록':'골 기록: '+nameOf(x.scorer))}
-const MGR_ACTS=new Set(['timeOpen','timeSave','renameOpen','renameSave','toggleDraw','dragPick','moveTo','toggleNewWeek','createWeek','delWeek','addGuest','rmGuest','tc','draw','move','start','pause','endMatch','delMatch','goal','gScorer','gAssist','gOg','rmEv','saveTeam','unlink','delPlayer']);
+const MGR_ACTS=new Set(['injuryOpen','injurySave','injuryOff','timeOpen','timeSave','renameOpen','renameSave','toggleDraw','dragPick','moveTo','toggleNewWeek','createWeek','delWeek','addGuest','rmGuest','tc','draw','move','start','pause','endMatch','delMatch','goal','gScorer','gAssist','gOg','rmEv','saveTeam','unlink','delPlayer']);
 function onClick(e){const b=e.target.closest('[data-act]');if(!b||b.disabled)return;const act=b.dataset.act;
   if(MGR_ACTS.has(act)&&!isMgr())return toast(MGR_ONLY);if((act==='delMatch'||act==='resetRecords')&&!isPres())return toast('경기 기록 삭제는 회장만 할 수 있어요');if((act==='toggleMgr'||act==='claimPres')&&!(act==='claimPres'?isMgr():isPres()))return toast('회장만 할 수 있어요');
   const f=A[act];if(f)f(b)}
