@@ -143,7 +143,7 @@ input[type=text],input[type=date],input[type=time],input[type=number],select{min
 .team{box-shadow:inset 0 5px 0 var(--tc)}
 .team h3{display:flex;justify-content:space-between}
 .tag{font-size:12px;border-radius:6px;padding:1px 6px;font-weight:700;white-space:nowrap}
-.t-pro{background:#ff6a13;color:#fff}.t-semi{background:#2a6cff;color:#fff}.t-ama{background:#0f9d8a;color:#fff}.t-beg{background:#8a93a6;color:#fff}.t-none{background:var(--soft);color:var(--mute);border:1px solid var(--line)}
+.t-pro{background:#ff6a13;color:#fff}.t-semi{background:#2a6cff;color:#fff}.t-ama{background:#0f9d8a;color:#fff}.t-beg{background:#8a93a6;color:#fff}.t-master{background:#7b3fe4;color:#fff}.t-chal{background:linear-gradient(135deg,#0fb5c9,#2a6cff);color:#fff}.t-legend{background:linear-gradient(135deg,#f5b400,#ff6a13);color:#fff;box-shadow:0 0 0 1px #f5b40055}.t-none{background:var(--soft);color:var(--mute);border:1px solid var(--line)}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 th:first-child,td:first-child{text-align:left}
@@ -233,7 +233,7 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 /* 앱 버전: 새로 배포할 때마다 바꿔야 팀원 앱에 업데이트 알림이 떠요. */
-const APP_VERSION='2026.12.03-3';
+const APP_VERSION='2026.12.07-1';
 /* Firebase 설정: Firebase 콘솔의 firebaseConfig 값을 넣으면 팀원끼리 데이터가 공유돼요. null이면 이 기기에만 저장. */
 const FIREBASE_CONFIG={apiKey:"AIzaSyA0wldDjmLZsEFJJqKwHGrVlgu0UOdNn84",authDomain:"futsal-app-b590a.firebaseapp.com",projectId:"futsal-app-b590a",storageBucket:"futsal-app-b590a.firebasestorage.app",messagingSenderId:"274369569582",appId:"1:274369569582:web:03a5876763f61a9d49d0bf"};
 const FB='https://www.gstatic.com/firebasejs/11.0.2/';
@@ -399,9 +399,13 @@ function radarSvg(val,team){const cx=150,cy=128,R=92;const pt=(i,v)=>{const a=(-
 function dayBest(w){if(!dayMatches(w.id).length||!ratingsFinal(w.id))return null;const rs=S.ratings.filter(r=>r.day&&r.match===w.id&&r.best);if(!rs.length)return null;
   return ATTRS.map(([k,l])=>{const c={};rs.forEach(r=>(Array.isArray(r.best[k])?r.best[k]:[]).forEach(p=>{if(p!==r.rater)c[p]=(c[p]||0)+1}));
     const top=Math.max(0,...Object.values(c));return{k,l,n:top,pids:top?Object.keys(c).filter(p=>c[p]===top).slice(0,2):[]}})}
-const TIER_G=[['비기너','t-beg'],['아마추어','t-ama'],['세미프로','t-semi'],['프로','t-pro']];
-/* 티어 = 최근 5경기(평가 받은 날) 평점 평균: 1점부터 0.75 간격 12단계 */
-function tierFromAvg(avg){const i=Math.min(11,Math.max(0,Math.floor((avg-1)/0.75)));const[g,cls]=TIER_G[Math.floor(i/3)];return{label:g+' '+(3-i%3),cls,avg}}
+/* 티어 = 최근 5경기(평가 받은 날) 평점 평균. [시작 점수, 이름, 색, 그룹 첫 단계?] 낮은 순 */
+const TIERS=[[0,'비기너 3','t-beg',1],[4,'비기너 2','t-beg'],[4.5,'비기너 1','t-beg'],
+  [5,'아마추어 3','t-ama',1],[5.5,'아마추어 2','t-ama'],[5.9,'아마추어 1','t-ama'],
+  [6.3,'세미프로 3','t-semi',1],[6.7,'세미프로 2','t-semi'],[7.1,'세미프로 1','t-semi'],
+  [7.5,'프로 3','t-pro',1],[7.8,'프로 2','t-pro'],[8.1,'프로 1','t-pro'],
+  [8.5,'마스터','t-master',1],[9,'챌린저','t-chal',1],[9.5,'레전드','t-legend',1]];
+function tierFromAvg(avg){let i=0;for(let k=0;k<TIERS.length;k++)if(avg>=TIERS[k][0]-1e-9)i=k;const t=TIERS[i];return{label:t[1],cls:t[2],avg,rank:i}}
 const tierTag=t=>t?`<span class="tag ${t.cls}">${esc(t.label)}</span>`:'<span class="tag t-none">배치 전</span>';
 let ST={};
 /* 기간(wf: 날짜 id → 포함 여부)별 기록. 전체 기록은 ST, 랭킹의 월별 보기는 같은 함수로 따로 계산 */
@@ -602,13 +606,13 @@ function accountCard(){return`${pushCard()}<h2>앱</h2><div class="card">${isSta
 /* 최근 평가 받은 날들의 그날 평점과, 그날 기준 등급(최근 5경기 평균) */
 function rateHistory(pid){const L=weeks().filter(w=>dayMatches(w.id).length&&ratingsFinal(w.id)).map(w=>({id:w.id,v:dayRatings(w.id).avg[pid]})).filter(x=>x.v!=null);
   return L.slice(0,5).map((x,i)=>{const h=L.slice(i,i+5);return{...x,tier:tierFromAvg(h.reduce((a,b)=>a+b.v,0)/h.length)}}).reverse()}
-const TIER_COL={'t-pro':'#ff6a13','t-semi':'#2a6cff','t-ama':'#0f9d8a','t-beg':'#8a93a6'};
+const TIER_COL={'t-legend':'#e08a00','t-chal':'#0f9fc0','t-master':'#7b3fe4','t-pro':'#ff6a13','t-semi':'#2a6cff','t-ama':'#0f9d8a','t-beg':'#8a93a6'};
 const tierShort=l=>l.replace('아마추어','아마').replace('세미프로','세미').replace('비기너','비기');
 function rateChart(H){
   const short=id=>{const d=new Date(id+'T00:00:00');return(d.getMonth()+1)+'.'+d.getDate()};
   const vs=H.map(h=>h.v);let lo=Math.min(...vs),hi=Math.max(...vs);const pad=Math.max(0.6,(2.4-(hi-lo))/2);lo=Math.max(0.5,lo-pad);hi=Math.min(10.5,hi+pad);
   const W=320,T=26,B=118,L=58,Rr=310,x=i=>H.length===1?(L+Rr)/2:L+18+(Rr-L-36)*i/(H.length-1),y=v=>B-(v-lo)/(hi-lo)*(B-T);
-  let grid='';const k0=Math.ceil((lo-1)/0.75),k1=Math.min(11,Math.floor((hi-1)/0.75)),few=k1-k0+1<=4;for(let k=k0;k<=k1;k++){const v=1+k*0.75;if(v<lo||(!few&&k%3))continue;const t=tierFromAvg(v+0.001);
+  let grid='';const ths=TIERS.filter(t=>t[0]>0&&t[0]>=lo&&t[0]<=hi),few=ths.length<=4;for(const th of ths){const v=th[0];if(!few&&!th[3])continue;const t=tierFromAvg(v);
     grid+=`<line x1="${L}" x2="${Rr}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)" stroke-dasharray="3 4"/><text x="${L-6}" y="${(y(v)+3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="${TIER_COL[t.cls]}" font-weight="700">${esc(tierShort(t.label))} <tspan fill="var(--mute)" font-weight="400">${v.toFixed(2)}</tspan></text>`}
   const line=H.map((h,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(h.v).toFixed(1)).join('');
   const pts=H.map((h,i)=>{const prev=H[i-1];const ch=prev&&prev.tier.label!==h.tier.label?(h.tier.avg>prev.tier.avg?'▲':'▼'):'';
@@ -680,8 +684,8 @@ function vRank(){
     <button type="button" class="btn pillsel" data-act="rankSortOpen">${sortLbl(ui.sort)} 순 <span aria-hidden="true">▾</span></button></div>
   <div class="card"><ul class="list rank">${rows.map(r=>`<li class="${r.rk<=3?'top3':''}"><span class="no">${r.rk}</span>${avOf(r.p.id,40)}<span><b>${esc(r.p.name)}</b> ${tierTag(ST[r.p.id]?.tier)}<br><span class="sub">골 ${r.x.g} · 어시 ${r.x.a} · 참여 ${r.x.yes}/${r.x.nW} (${Math.round(r.x.att*100)}%) · MVP ${r.x.mvp} · ${r.x.w}승 ${r.x.d}무 ${r.x.l}패</span></span><span class="v">${show(r.x)}</span></li>`).join('')}</ul></div>
   ${monthly?`<p class="mute" style="font-size:13px">${monthLabel(per)} 경기만 모은 기록이에요. 평점은 그 달에 받은 총평 평균이고, 티어 표시는 현재 티어예요.</p>`:''}
-  <details class="card"><summary>티어 기준 보기</summary><p class="mute">최근 평가 받은 5경기(경기한 날)의 평점 평균(10점 만점)으로 정해져요. 1단계가 가장 높아요. 평가가 마감된 날만 반영돼요.</p>
-  <table><thead><tr><th>티어</th><th>평점 평균</th></tr></thead><tbody>${Array.from({length:12},(_,k)=>11-k).map(i=>{const t=tierFromAvg(1+i*0.75+0.01);return`<tr><td>${tierTag(t)}</td><td>${(1+i*0.75).toFixed(2)} ${i===11?'이상':'~ '+(1+(i+1)*0.75).toFixed(2)}</td></tr>`}).join('')}</tbody></table></details>`;
+  <details class="card"><summary>티어 기준 보기</summary><p class="mute">최근 평가 받은 5경기(경기한 날)의 평점 평균(10점 만점)으로 정해져요. 레전드가 가장 높아요. 평가가 마감된 날만 반영돼요.</p>
+  <table><thead><tr><th>티어</th><th>평점 평균</th></tr></thead><tbody>${TIERS.map((t,i)=>{const nx=TIERS[i+1];return`<tr><td>${tierTag(tierFromAvg(t[0]))}</td><td>${i===0?nx[0].toFixed(1)+' 미만':nx?t[0].toFixed(1)+' ~ '+nx[0].toFixed(1):t[0].toFixed(1)+' 이상'}</td></tr>`}).reverse().join('')}</tbody></table></details>`;
 }
 function recordsCard(){const ms=S.matches.slice().sort((a,b)=>b.week.localeCompare(a.week)||(b.endedAt||0)-(a.endedAt||0));const nR=S.ratings.length;
   const byDay={};ms.forEach(m=>(byDay[m.week]=byDay[m.week]||[]).push(m));
